@@ -322,3 +322,46 @@ static struct v4l2_subdev_ops sunxi_tdm_subdev_ops = {
   需查清 TDM offline 时 ISP 输入从哪来（TDM TX super-frame 还是 DDR）及其 timing 配置，
   并验证 isp_sel 是否要用虚拟 isp（1/2）而非 0/1。
 - 每次实验后把 `*.bak-b3` 拷回再编译即可回 B3。
+
+### 2026-12-27 第二轮：单路 1920×1080@30 纯 ISP→VIPP→DMA 验证（仍未通，已回退 B3）
+
+脚本（本机 `debug-scripts/`，未入仓库）：`exp_single1080p.sh`、`capture_1080p.py`、
+`probe_1080p_regs.py`、`vin_cfg0_sweep.py`、`vin_cfg0_mem_sweep.py`。
+模块构建 = B3 + D2（去 PATCH300/432、关 PATCH412）+ D3（`bsp_isp_set_size` 去掉 1280×720 硬编码，
+改用 `size->ob_black`）+ DBG 打印（DBG_ISPSIZE/DBG_LOADREG/DBG_IRQ/DBG_VSTREAM/DBG_ISR）
++ 模块参数 `vin_cfg0_force`。
+
+关键发现：
+1. 单路 1080p（sensor 1080p 模式 hts=3444/vts=1766）能走到 ISP：TDM RX 出帧
+   （PATCH393 buf0/buf1 dma=0xfdc00000/0xfd800000，size=2627648），ISP 收到 START/N_LINE_START，
+   且 **PARA_LOAD 中断确实触发**（`DBG_IRQ PARA_LOAD id=0`）；load 表 offset 0x020/0x024=0x04380780
+   （输入/valid 1920×1080，driver PATCH84 写入）正确。
+2. 但紧接着 2 次 CFG_ERROR：inter0=0x78000000（DVLD+HSYNC+VSYNC+WIDTH）→ 约 30ms 后
+   inter0=0x80000000（HEIGHT）；之后 ISP 卡死（offline 时 `sunxi_isp_reset` 直接 return）。
+   DMA INT_STA=0，无 FINISH。异常打印：`DBG_IRQ CFGERR ahb0=8703 load=3ffe2780 save=3ffe0000
+   vcfg=7770f0f top=7`。
+3. **0x07770f0f 来源已查明**：libisp 的 `bsp_isp_set_vin_cfg`（0x4a1c4，由 isp_apply_settings 调用，
+   读 ini settings 偏移 0x54f8）直接写映射的 VIN_CFG0 寄存器（不是 load 表内容；load_shadow[0x70]=0）。
+   ~0xf888f0f0 = 0x07770f0f；/dev/mem 实测仅 bits0-3/8-11/16-18/20-22/24-26 可写。
+4. 运行时扫描 VIN_CFG0（/dev/mem 反复写，内核直接写会被盖回）：`input_cfg=0` 时 dvld/hsync/vsync
+   报错消失，但 width/height 仍在；其余值（0xf/1/3/7）、output_cfg、chn_data、整寄存器清零都仍有
+   width/height 错误 → **VIN_CFG0 不是 width/height 的根因**。
+5. TDM 配置：GOLBAL_CFG0=0x14013（offline：RX_CHN_CFG_MODE=LINEARx4、TX_CHN_CFG_MODE=CH0_1）；
+   按原厂（mac-src-pull vin_tdm.c）把普通模式改回 `TX_NONE`（GOLBAL_CFG0=0x4013）后错误不变。
+   TDM RX0 帧已正常写入 DDR（B3 软件通路也证明这一点）。
+6. 对照实验（vendor 源 mac-src-pull/src，含 online TDM 修复；修掉 dma_addr_t、uapi include、
+   rdback 调试、stub sensor_get_clk 后可编译）在 online 模式（去 overlay）：
+   **不报 CFG_ERROR**，hw INPUT_SIZE(0x120)=0x04380780 可读回，VIN_CFG0=0；
+   但缺 PATCH 的 tdm subscribe_event 导致 libisp 报
+   `unable to subscribe to tdm event: Inappropriate ioctl for device (25)`，无数据流（DMA INT_STA=0）。
+7. 纯 online 无 TDM（DT 设 `vinc0_tdm_rx_sel=0xff`）不支持：`vin_pipeline_try_format failed`
+   （driver 拓扑只有 CSI→TDM_RX→ISP）。
+
+结论/建议：
+- 卡点仍是 TDM TX→ISP 的输入时序/几何与 ISP 期望不符（width/height 错误）。
+  需要 TDM200/ISP600 寄存器手册或一份可工作的 TDM offline DT 参考（A523 双/四摄）来比对
+  TDM_TX_CFG/blank、RX_CHN_CFG_MODE（单路是否应为其他模式）、ISP 期望的输入布局。
+- 另一条路：把 B3 的最小 PATCH 集（tdm subscribe_event 等）叠加到 vendor 源，在 online 模式做出
+  “libisp 正常初始化 + 无 CFG_ERROR”的干净基线，再逐项定位 ISP 何时开始收数据/报错。
+- 本轮结束已用 `restore_b3.sh` 回退 B3，重启后 capture_dual.py 正常（md5 1efa89e6…/088420f5…，
+  frames differ: YES）。
