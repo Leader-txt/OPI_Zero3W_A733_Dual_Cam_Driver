@@ -285,3 +285,40 @@ static struct v4l2_subdev_ops sunxi_tdm_subdev_ops = {
 - **dmesg 要 sudo**。
 - **风格**：用户要中文进度汇报；思考时不要输出 "Hmm"。
 - 内核 event id 定义：vin_test/sunxi_camera_v2.h:380 `V4L2_EVENT_VIN_CLASS = V4L2_EVENT_PRIVATE_START|0x100`，H3A=+1、HDR=+2、ISP_OFF=+3；库用 0x565a/0x565b/0x56e1（PRIVATE_START 家族）。
+
+---
+
+## 9. 正规 ISP→VIPP→DMA 彩色通路排查（2026-12-27，未完成，实验已回退）
+
+目标：不走 PATCH412 软件拷贝（RAW10），走 ISP→VIPP→DMA 出 RGB24 彩色。
+所有实验改动均在板上留有 `.bak-b3` 备份，已恢复为 B3 可用状态（capture_dual 双路正常）。
+
+### 已做的实验（D2/D3/D4/D6/D7）
+
+1. 去掉 PATCH300（streamon 强制 `is_isp_used=0`）、PATCH432（强制 fourcc=SRGGB10）、
+   PATCH412（TDM ISR 里 `vin_sw_frame_irq` 软件注入）→ 用户 RGB24 被接受
+   （G_FMT=RGB24，buffer 921600），CAPTURE subdev s_stream 正常配置 DMA。
+2. 结果：两路 `get_frame` 超时。寄存器：DMA TOP_EN=1/DMA_EN=1/F0_BUFA 已设/INT_EN=0x002f00c7，
+   但 **DMA INT_STA=0，vin_isr 从未进入完成路径**（DBG_ISR 未打印）；
+   ISP 只出 2 次 CFG_ERROR（int0=0x78000000：dvld+hsync+vsync+width；int0=0x80000000：height），
+   **无 PARA_LOAD_PINISH 中断**。
+3. `sunxi_isp_reset()` 在 ISP_600 offline 模式直接 return（不恢复），CFG_ERROR 后 ISP 可能卡错误态。
+4. `ISP_VIN_CFG0`（hw 0x5900170）= 0x07770f0f：input_cfg=0xf、output_cfg=0xf、out_chnX_data=7。
+   强制 input_cfg=3 曾使 WIDTH_ERROR(bit30) 消失（int0 0x78→0x38），但 hsync/vsync/dvld 仍在。
+   默认表该处为 0；`__isp_set_load_reg` 收到的 libisp load_shadow[0x170] 也是 0 → 0xf0f 来源未明。
+5. `DBG_ISPSIZE`：isp_ob 640×480 正确，DDR load 表 0x120=0x1e00280；
+   但 hw 0x5900120 读回 0（有时 0x04380780=1920×1080）。
+   libisp 日志：`cannot find imx219_640_480_30_0_0 isp config, use imx219_3444_1766_30_0_0`。
+   改 1920×1080 采集仍 CFGERR（width/height）。
+6. `bsp_isp_set_size` 原硬编码 1280×720 → 恢复为 `size->ob_black`（D3），未改变错误。
+7. 官方资料：TDM offline 下 isp01/02/03 为虚拟 isp；A523 `isp_tx_ch` 只有一个应配 0
+   （B3 为消 scaler8 ID lost 改成了 1）；`tdm_rx_sel` 需与 `isp_sel` 相同（已满足）。
+8. 历史 15:45 彩色图：`both_video0.jpg` 与 `both_video8.jpg` md5 相同（复制品，非真双摄）；
+   单摄 shot_video0/8.jpg md5 不同。
+
+### 下一步建议
+
+- 卡点：ISP 输入通路时序检查（dvld/hsync/vsync mismatch）→ CFG_ERROR；
+  需查清 TDM offline 时 ISP 输入从哪来（TDM TX super-frame 还是 DDR）及其 timing 配置，
+  并验证 isp_sel 是否要用虚拟 isp（1/2）而非 0/1。
+- 每次实验后把 `*.bak-b3` 拷回再编译即可回 B3。
