@@ -1,0 +1,13 @@
+Package: vin-dualcam
+Version: 1.1.0
+Architecture: arm64
+Maintainer: leader <leader@localhost>
+Section: video
+Priority: optional
+Description: Dual IMX219 simultaneous capture on OrangePi Zero 3W (A733)
+ Switches the sunxi-vin pipeline to TDM offline mode so that video0 and
+ video8 carry sensor0 and sensor1 simultaneously instead of sharing one
+ muxed ISP stream. Installs a u-boot DT overlay (registered via
+ user_overlays in /boot/orangepiEnv.txt), patched vin_v4l2/vin_io kernel
+ modules (fix the vipp8 input mux so video8 taps ISP1 instead of ISP0),
+ and a dual-capture script at /opt/vin-dualcam/capture_dual.py.

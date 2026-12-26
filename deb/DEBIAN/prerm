@@ -1,0 +1,20 @@
+#!/bin/sh
+systemctl disable vin-dualcam-links.service >/dev/null 2>&1 || true
+
+ENVF=/boot/orangepiEnv.txt
+[ -f "$ENVF" ] || exit 0
+grep -q '^user_overlays=' "$ENVF" || exit 0
+
+rest=$(grep '^user_overlays=' "$ENVF" | head -1 | sed 's/^user_overlays=//')
+new=""
+for t in $rest; do
+	[ "$t" = vin-dualcam ] || new="$new $t"
+done
+new=$(echo $new | sed 's/^ //')
+
+if [ -n "$new" ]; then
+	sed -i "s|^user_overlays=.*|user_overlays=$new|" "$ENVF"
+else
+	sed -i '/^user_overlays=/d' "$ENVF"
+fi
+exit 0

@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+
+ENVF=/boot/orangepiEnv.txt
+[ -f "$ENVF" ] || { echo "vin-dualcam: $ENVF missing" >&2; exit 1; }
+
+if grep -q '^user_overlays=' "$ENVF"; then
+	grep '^user_overlays=' "$ENVF" | grep -qw vin-dualcam ||
+		sed -i 's/^user_overlays=\(.*\)/user_overlays=\1 vin-dualcam/' "$ENVF"
+else
+	echo 'user_overlays=vin-dualcam' >> "$ENVF"
+fi
+
+if [ -f /etc/sysctl.d/99-vin-dualcam.conf ]; then
+	sysctl -q -p /etc/sysctl.d/99-vin-dualcam.conf >/dev/null 2>&1 || true
+fi
+
+MOD=/lib/modules/6.6.98-sun60iw2
+if [ -d "$MOD" ] && [ -f /opt/vin-dualcam/modules/vin_v4l2.ko ]; then
+	cp -f /opt/vin-dualcam/modules/vin_v4l2.ko \
+		"$MOD/kernel/bsp/drivers/vin/vin_v4l2.ko"
+	[ -f /opt/vin-dualcam/modules/imx219.ko ] &&
+		cp -f /opt/vin-dualcam/modules/imx219.ko \
+			"$MOD/kernel/bsp/drivers/vin/modules/sensor/imx219.ko"
+	depmod -a 2>/dev/null || true
+fi
+
+systemctl daemon-reload >/dev/null 2>&1 || true
+systemctl enable vin-dualcam-links.service >/dev/null 2>&1 || true
+
+echo "vin-dualcam: overlay registered in $ENVF, reboot to apply"

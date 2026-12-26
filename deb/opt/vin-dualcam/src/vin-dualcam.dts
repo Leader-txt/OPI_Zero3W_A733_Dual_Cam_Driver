@@ -1,0 +1,62 @@
+// vin-dualcam: switch sunxi-vin to TDM offline mode for dual IMX219
+// video0 = sensor0 (csi0/tdm_rx0/isp0), video8 = sensor1 (csi1/tdm_rx1/isp1)
+/dts-v1/;
+
+/ {
+	fragment@0 {
+		target-path = "/soc@3000000/vind@5800800";
+		__overlay__ {
+			tdm@5908000 {
+				work_mode = <0x01>;
+			};
+
+			isp@5900000 {
+				work_mode = <0x01>;
+			};
+
+			isp@58ffffc {
+				work_mode = <0x01>;
+				status = "okay";
+			};
+
+			isp@58ffff8 {
+				work_mode = <0x01>;
+				status = "okay";
+			};
+
+			isp@58ffff4 {
+				work_mode = <0x01>;
+				status = "okay";
+			};
+
+			scaler@5910400 {
+				work_mode = <0x01>;
+				status = "okay";
+			};
+
+			scaler@5910c00 {
+				work_mode = <0x01>;
+				status = "okay";
+			};
+
+			scaler@5910000 {
+				work_mode = <0x01>;
+			};
+
+			scaler@5910800 {
+				work_mode = <0x01>;
+			};
+
+			vinc@5830000 {
+				work_mode = <0x01>;
+			};
+
+			vinc@5832000 {
+				work_mode = <0x01>;
+				vinc8_isp_sel = <0x01>;
+				vinc8_tdm_rx_sel = <0x01>;
+				vinc8_isp_tx_ch = <0x01>;
+			};
+		};
+	};
+};

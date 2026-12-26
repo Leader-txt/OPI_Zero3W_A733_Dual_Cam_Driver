@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout [lindex $argv 0]
+set cmd [lindex $argv 1]
+spawn ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null orangepi@192.168.10.106 $cmd
+expect {
+  -re {(?i)password:} { send "orangepi\r"; exp_continue }
+  eof
+}
+catch wait result
+exit [lindex $result 3]

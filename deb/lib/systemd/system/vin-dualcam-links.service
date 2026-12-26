@@ -1,0 +1,12 @@
+[Unit]
+Description=vin-dualcam media link setup
+After=systemd-modules-load.service
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c "media-ctl -l \"'sunxi_csi.1':1 -> 'sunxi_tdm_rx.1':0 [1]\" 2>/dev/null || true; media-ctl -l \"'sunxi_mipi.1':1 -> 'sunxi_csi.1':0 [1]\" 2>/dev/null || true"
+
+[Install]
+WantedBy=multi-user.target

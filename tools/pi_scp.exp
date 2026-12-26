@@ -1,0 +1,11 @@
+#!/usr/bin/expect -f
+set timeout 300
+set src [lindex $argv 0]
+set dst [lindex $argv 1]
+spawn scp -O -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $src orangepi@192.168.10.106:$dst
+expect {
+  -re {(?i)password:} { send "orangepi\r"; exp_continue }
+  eof
+}
+catch wait result
+exit [lindex $result 3]
